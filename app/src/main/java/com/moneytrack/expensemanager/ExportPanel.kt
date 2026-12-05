@@ -21,7 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 
-private val keys=listOf("entries","accounts","budget","currency","goals","debts","receivables","bills")
+private val keys=listOf("entries","accounts","budget","currency","goals","debts","receivables","bills","recurring","customIncome","customExpense","categoryBudgets")
 private fun default(k:String)=when(k){"budget"->"0";"currency"->"EGP";else->"[]"}
 private fun snapshot(store:Store)=JSONObject().put("schema",1).also{obj->keys.forEach{obj.put(it,store.get(it,default(it)))}}
 private fun derive(password:String,salt:ByteArray):SecretKeySpec{
@@ -40,8 +40,8 @@ private fun unseal(text:String,password:String):String{
 }
 private fun validated(obj:JSONObject):Map<String,String>{
     require(obj.getInt("schema")==1)
-    val result=keys.associateWith{obj.getString(it)}
-    require(result.getValue("currency") in listOf("EGP","USD","EUR"));require(result.getValue("budget").toLong() in 0..99999999999L)
+    val result=keys.associateWith{obj.optString(it,default(it))}
+    require(result.getValue("currency") in listOf("EGP","USD","EUR","GBP","SAR","AED","QAR","TRY"));require(result.getValue("budget").toLong() in 0..99999999999L)
     fun rows(k:String):List<JSONObject>{val a=JSONArray(result.getValue(k));require(a.length()<=50000);return (0 until a.length()).map{a.getJSONObject(it)}}
     val accounts=rows("accounts");val accountIds=if(accounts.isEmpty())setOf("cash")else accounts.map{it.getString("id")}.toSet()
     require("cash" in accountIds);require(accounts.isEmpty()||accounts.size==accountIds.size);accounts.forEach{require(it.getLong("opening") in 0..99999999999L);require(it.getString("name").isNotBlank())}
@@ -49,6 +49,9 @@ private fun validated(obj:JSONObject):Map<String,String>{
     entries.forEach{e->require(e.getLong("cents") in 1..99999999999L);require(e.optString("account","cash") in accountIds);e.getBoolean("income");e.getString("category");e.getString("note");LocalDate.parse(e.getString("date"))}
     entries.filter{it.optString("transfer").isNotEmpty()}.groupBy{it.getString("transfer")}.values.forEach{pair->require(pair.size==2&&pair[0].getBoolean("income")!=pair[1].getBoolean("income")&&pair[0].getLong("cents")==pair[1].getLong("cents")&&pair[0].getString("account")!=pair[1].getString("account"))}
     listOf("goals","debts","receivables","bills").forEach{k->val r=rows(k);require(r.map{it.getString("id")}.toSet().size==r.size);r.forEach{require(it.getString("name").isNotBlank());require(it.getLong("target") in 1..99999999999L);require(it.getLong("paid") in 0..it.getLong("target"));LocalDate.parse(it.getString("due"));require(it.optString("frequency","once") in listOf("once","weekly","monthly","yearly"))}}
+    listOf("customIncome","customExpense").forEach{k->val a=JSONArray(result.getValue(k));require(a.length()<=200);(0 until a.length()).forEach{require(a.getString(it).isNotBlank()&&a.getString(it).length<=60)}}
+    val budgets=rows("categoryBudgets");budgets.forEach{require(it.getString("category").isNotBlank());require(it.getLong("limit") in 1..99999999999L)}
+    val recurring=rows("recurring");require(recurring.map{it.getString("id")}.toSet().size==recurring.size);recurring.forEach{require(it.getLong("cents") in 1..99999999999L);require(it.getString("account") in accountIds);it.getBoolean("income");it.getString("category");it.getString("note");LocalDate.parse(it.getString("next"));require(it.getString("frequency") in listOf("daily","weekly","monthly","yearly"));require(it.getInt("anchor") in 1..31)}
     return result
 }
 @Composable internal fun ExportPanel(ar:Boolean,currency:String,entries:List<Entry>,accounts:List<Account>,store:Store,onRestore:()->Unit){

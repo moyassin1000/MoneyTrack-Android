@@ -52,7 +52,20 @@ internal fun cat(ar: Boolean, value: String) = if(ar) arabicCats[value] ?: value
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MoneyTrack() }
+        if(Store(this).get("screenSecure","false")=="true")window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        setContent {
+            val store=remember{Store(this)}
+            var unlocked by remember{mutableStateOf(store.get("deviceLock","false")!="true")}
+            val km=getSystemService(android.app.KeyguardManager::class.java)
+            val auth=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()){r->unlocked=r.resultCode==RESULT_OK}
+            fun authenticate(){km.createConfirmDeviceCredentialIntent("MoneyTrack","Unlock your financial records")?.let{auth.launch(it)}}
+            LaunchedEffect(Unit){if(!unlocked)authenticate()}
+            if(unlocked) MoneyTrack() else MaterialTheme{Surface(Modifier.fillMaxSize(),color=Deep){Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){
+                Logo(Modifier.size(88.dp));Text("MoneyTrack",fontSize=28.sp,color=Color.White,fontWeight=FontWeight.Bold)
+                Button(onClick={authenticate()}){Text("Unlock / فتح القفل")}
+                Text("Use your device PIN, pattern or password.",color=Mint,fontSize=13.sp)
+            }}}
+        }
     }
 }
 
@@ -87,13 +100,15 @@ internal class Store(context: Context) {
     var ar by remember { mutableStateOf(store.get("lang",if(java.util.Locale.getDefault().language=="ar") "ar" else "en")=="ar") }
     var dark by remember { mutableStateOf(store.get("dark","false")=="true") }
     var currency by remember { mutableStateOf(store.get("currency","EGP")) }
-    var entries by remember { mutableStateOf(store.load()) }
+    var entries by remember { mutableStateOf(materializeRecurring(store,store.load())) }
     var accounts by remember { mutableStateOf(loadAccounts(store)) }
     var search by remember { mutableStateOf("") }
     var typeFilter by remember { mutableIntStateOf(0) }
     var reportMonth by remember { mutableStateOf(YearMonth.now()) }
     var module by remember { mutableStateOf("") }
     var hidden by remember { mutableStateOf(false) }
+    var expenseCategories by remember { mutableStateOf(loadCategories(store,false)) }
+    var incomeCategories by remember { mutableStateOf(loadCategories(store,true)) }
     var budget by remember { mutableStateOf(store.get("budget","0").toLongOrNull() ?: 0L) }
     var tab by remember { mutableIntStateOf(0) }
     var splash by remember { mutableStateOf(true) }
@@ -194,21 +209,21 @@ internal class Store(context: Context) {
                                     HorizontalDivider()
                                     Text(tr(ar,"Ledger currency","عملة السجل"),fontWeight=FontWeight.Bold)
                                     Text(tr(ar,"Currency is locked after adding transactions. No exchange conversion.","تثبت العملة بعد تسجيل المعاملات. لا يوجد تحويل عملات."),fontSize=12.sp)
-                                    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                                        listOf("EGP","USD","EUR").forEach { c -> FilterChip(selected=currency==c,enabled=entries.isEmpty() && budget==0L && accounts.all{it.opening==0L},onClick={currency=c;store.put("currency",c)},label={Text(c)}) }
+                                    listOf("EGP","USD","EUR","GBP","SAR","AED","QAR","TRY").chunked(3).forEach{group->
+                                        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){group.forEach{c->FilterChip(selected=currency==c,enabled=entries.isEmpty()&&budget==0L&&accounts.all{it.opening==0L},onClick={currency=c;store.put("currency",c)},label={Text(c)})}}
                                     }
                                 } } }
                                 item { BudgetSettings(ar,budget,currency) { budget=it;store.put("budget",it.toString()) } }
                                 item { Card { Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                                    Text("MoneyTrack V1.1 · Build 2",fontWeight=FontWeight.Bold)
+                                    Text("MoneyTrack V1.2 · Build 3",fontWeight=FontWeight.Bold)
                                     Text(tr(ar,"Test build. Local records encrypted; security and device tests pending. No bank connections.","نسخة اختبارية. السجلات المحلية مشفرة، ولم تكتمل اختبارات الأمان والأجهزة. لا اتصال بالبنوك."),fontSize=13.sp)
                                 } } }
                             }
                         }
                     }
                 }
-                if(module.isNotEmpty()) FeatureDialog(module,ar,currency,store,accounts,entries,budget,onAccounts={accounts=it;saveAccounts(store,it)},onEntries={entries=it;store.save(it)},onRestore={entries=store.load();accounts=loadAccounts(store);budget=store.get("budget","0").toLong();currency=store.get("currency","EGP");module=""},onClose={module=""})
-                if(editor) EntryEditor(ar,editing,currency,accounts,onClose={editor=false},onSave={ e ->
+                if(module.isNotEmpty()) FeatureDialog(module,ar,currency,store,accounts,entries,budget,onAccounts={accounts=it;saveAccounts(store,it)},onEntries={entries=it;store.save(it)},onRestore={entries=store.load();accounts=loadAccounts(store);budget=store.get("budget","0").toLong();currency=store.get("currency","EGP");module=""},onClose={module="";expenseCategories=loadCategories(store,false);incomeCategories=loadCategories(store,true)})
+                if(editor) EntryEditor(ar,editing,currency,accounts,expenseCategories,incomeCategories,onClose={editor=false},onSave={ e ->
                     entries=entries.filterNot{it.id==e.id}+e
                     store.save(entries);editor=false
                 })
@@ -310,7 +325,7 @@ internal class Store(context: Context) {
     } }
 }
 
-@Composable private fun EntryEditor(ar:Boolean,entry:Entry?,currency:String,accounts:List<Account>,onClose:()->Unit,onSave:(Entry)->Unit) {
+@Composable private fun EntryEditor(ar:Boolean,entry:Entry?,currency:String,accounts:List<Account>,expenseCategories:List<String>,incomeCategories:List<String>,onClose:()->Unit,onSave:(Entry)->Unit) {
     var account by remember{mutableStateOf(entry?.account ?: "cash")}
     var income by remember{mutableStateOf(entry?.income ?: false)}
     var amount by remember{mutableStateOf(entry?.let{Ledger.format(it.cents)} ?: "")}
@@ -327,7 +342,7 @@ internal class Store(context: Context) {
             }
             OutlinedTextField(value=amount,onValueChange={amount=it},label={Text(tr(ar,"Amount","المبلغ")+" ("+currency+")")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),singleLine=true,isError=amount.isNotBlank()&&parsed==null)
             var open by remember{mutableStateOf(false)}
-            Box { OutlinedButton(onClick={open=true},modifier=Modifier.fillMaxWidth()){Text(cat(ar,category)+" ▾")}; DropdownMenu(expanded=open,onDismissRequest={open=false}) { (if(income)incomes else cats).forEach { c->DropdownMenuItem(text={Text(cat(ar,c))},onClick={category=c;open=false}) } } }
+            Box { OutlinedButton(onClick={open=true},modifier=Modifier.fillMaxWidth()){Text(cat(ar,category)+" ▾")}; DropdownMenu(expanded=open,onDismissRequest={open=false}) { (if(income)incomeCategories else expenseCategories).plus(category).distinct().forEach { c->DropdownMenuItem(text={Text(cat(ar,c))},onClick={category=c;open=false}) } } }
             AccountPicker(ar,accounts,account){account=it}
             OutlinedTextField(value=date,onValueChange={date=it},label={Text("YYYY-MM-DD")},singleLine=true,isError=!validDate)
             OutlinedTextField(value=note,onValueChange={note=it.take(200)},label={Text(tr(ar,"Note","ملاحظات"))},maxLines=2)
