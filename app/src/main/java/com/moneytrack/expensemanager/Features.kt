@@ -45,10 +45,10 @@ internal fun trackers(store:Store,key:String):List<Tracker>{
 }
 private fun saveTrackers(store:Store,key:String,rows:List<Tracker>){val a=JSONArray();rows.forEach{a.put(JSONObject().put("id",it.id).put("name",it.name).put("target",it.target).put("paid",it.paid).put("due",it.due).put("frequency",it.frequency))};store.put(key,a.toString())}
 private fun features(ar:Boolean)=listOf("accounts" to tr(ar,"Accounts & transfers","الحسابات والتحويلات"),"goals" to tr(ar,"Savings goals","أهداف الادخار"),"debts" to tr(ar,"Debts payable","الديون المستحقة عليك"),"receivables" to tr(ar,"Money owed to you","الديون المستحقة لك"),"bills" to tr(ar,"Bills & subscriptions","الفواتير والاشتراكات"),"calendar" to tr(ar,"Financial calendar","التقويم المالي"),"tools" to tr(ar,"Financial calculators","الحاسبات المالية"),"export" to tr(ar,"Reports & backup","التقارير والنسخ الاحتياطي"),"receipt" to tr(ar,"Scan receipt","قراءة فاتورة"),"recurring" to tr(ar,"Recurring transactions","المعاملات المتكررة"),"categories" to tr(ar,"Custom categories","التصنيفات المخصصة"),"categoryBudget" to tr(ar,"Category budgets","ميزانيات التصنيفات"),"privacy" to tr(ar,"Privacy & reminders","الخصوصية والتذكيرات")) + if(adsAvailable())listOf("ads" to tr(ar,"Test ads","اختبار الإعلانات"))else emptyList()
-@Composable internal fun FeatureMenu(ar:Boolean,select:(String)->Unit){
+@Composable internal fun FeatureMenu(ar:Boolean,pro:Boolean,select:(String)->Unit){
     Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
         Text(tr(ar,"Money tools","الأدوات المالية"),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
-        features(ar).chunked(2).forEach{pair->Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
+        features(ar).filterNot{pro&&it.first=="ads"}.chunked(2).forEach{pair->Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
             pair.forEach{(k,label)->Card(onClick={select(k)},modifier=Modifier.weight(1f),shape=RoundedCornerShape(20.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)){
                 Column(Modifier.fillMaxWidth().heightIn(min=112.dp).padding(14.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){MoneyIcon(featureIcon(k),MaterialTheme.colorScheme.primary,42.dp);Text(label,fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodyMedium)}
             }}

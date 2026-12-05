@@ -26,19 +26,29 @@ jobs:
           packages: 'platform-tools'
       - name: Install SDK
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Optional Firebase configuration
+        env:
+          FIREBASE_CONFIG: ${{ secrets.MONEYTRACK_GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$FIREBASE_CONFIG" ]; then
+            printf '%s' "$FIREBASE_CONFIG" > app/google-services.json
+          fi
       - name: Build and test
+        env:
+          MONEYTRACK_PLAY_PUBLIC_KEY: ${{ secrets.MONEYTRACK_PLAY_PUBLIC_KEY }}
+          MONEYTRACK_ENABLE_BILLING_TEST: ${{ vars.MONEYTRACK_ENABLE_BILLING_TEST }}
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:bundleRelease
       - name: Upload test APK
         uses: actions/upload-artifact@v4
         with:
-          name: MoneyTrack-V1.3-Build4-APK
+          name: MoneyTrack-V1.4-Build5-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
       - name: Upload unsigned release bundle
         uses: actions/upload-artifact@v4
         with:
-          name: MoneyTrack-V1.3-Build4-unsigned-AAB
+          name: MoneyTrack-V1.4-Build5-unsigned-AAB
           path: app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 14

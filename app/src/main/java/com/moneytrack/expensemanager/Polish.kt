@@ -112,6 +112,26 @@ internal fun featureIcon(key:String):ImageVector=when(key){
 @Composable internal fun ProBanner(ar:Boolean,onClick:()->Unit){
     Card(onClick=onClick,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.tertiaryContainer)){Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically){MoneyIcon(Icons.Rounded.WorkspacePremium,MaterialTheme.colorScheme.tertiary,46.dp);Spacer(Modifier.width(12.dp));Column(Modifier.weight(1f)){Text("MoneyTrack Pro",fontWeight=FontWeight.Bold);Text(tr(ar,"Premium tools","أدوات احترافية"),style=MaterialTheme.typography.bodySmall)};Icon(Icons.Rounded.ChevronRight,null)}}
 }
-@Composable internal fun ProfileCard(ar:Boolean,onClick:()->Unit){
-    Card(onClick=onClick,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)){Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically){MoneyIcon(Icons.Rounded.AccountCircle,MaterialTheme.colorScheme.primary,46.dp);Spacer(Modifier.width(12.dp));Column(Modifier.weight(1f)){Text(tr(ar,"Your account","حسابك"),fontWeight=FontWeight.Bold);Text(tr(ar,"Account and privacy","الحساب والخصوصية"),style=MaterialTheme.typography.bodySmall)};Icon(Icons.Rounded.ChevronRight,null)}}
+@Composable internal fun ProfileCard(ar:Boolean,name:String?,onClick:()->Unit){
+    Card(onClick=onClick,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)){Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically){MoneyIcon(Icons.Rounded.AccountCircle,MaterialTheme.colorScheme.primary,46.dp);Spacer(Modifier.width(12.dp));Column(Modifier.weight(1f)){Text(name?:tr(ar,"Your account","حسابك"),fontWeight=FontWeight.Bold);Text(tr(ar,"Account and privacy","الحساب والخصوصية"),style=MaterialTheme.typography.bodySmall)};Icon(Icons.Rounded.ChevronRight,null)}}
+}
+
+@Composable internal fun AdvancedTrend(ar:Boolean,entries:List<Entry>,month:java.time.YearMonth,money:(Long)->String){
+    val months=(5 downTo 0).map{month.minusMonths(it.toLong())}
+    val pairs=months.map{val rows=Ledger.monthly(entries,it);Ledger.total(rows,true) to Ledger.total(rows,false)}
+    val max=maxOf(1L,pairs.maxOf{maxOf(it.first,it.second)})
+    val income=MaterialTheme.colorScheme.primary;val expense=MaterialTheme.colorScheme.error
+    Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)){Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+        Text(tr(ar,"Six-month cash flow","التدفق النقدي خلال 6 شهور"),fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleMedium)
+        Canvas(Modifier.fillMaxWidth().height(120.dp)){val col=size.width/6f;val w=col*.22f
+            pairs.forEachIndexed{i,(a,b)->val x=col*(i+.5f);val ha=a.toFloat()/max*size.height;val hb=b.toFloat()/max*size.height
+                drawLine(income,Offset(x-w*.65f,size.height),Offset(x-w*.65f,size.height-ha),w)
+                drawLine(expense,Offset(x+w*.65f,size.height),Offset(x+w*.65f,size.height-hb),w)
+            }
+        }
+        Row(Modifier.fillMaxWidth()){months.forEach{Text(it.monthValue.toString(),Modifier.weight(1f),style=MaterialTheme.typography.labelSmall,textAlign=androidx.compose.ui.text.style.TextAlign.Center)}}
+        Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){Text(tr(ar,"Income","الدخل"),color=income);Text(tr(ar,"Expenses","المصروفات"),color=expense)}
+        Text(tr(ar,"Net over six months: ","الصافي خلال 6 شهور: ")+money(pairs.sumOf{it.first-it.second}),fontWeight=FontWeight.Bold)
+        pairs.zip(months).forEach{(p,m)->Text(m.toString()+" · "+money(p.first-p.second),style=MaterialTheme.typography.bodySmall)}
+    }}
 }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.ui.text.style.TextOverflow
+import com.google.firebase.auth.FirebaseUser
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -65,7 +66,7 @@ class MainActivity : ComponentActivity() {
             val auth=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()){r->unlocked=r.resultCode==RESULT_OK}
             fun authenticate(){km.createConfirmDeviceCredentialIntent("MoneyTrack","Unlock your financial records")?.let{auth.launch(it)}}
             LaunchedEffect(Unit){if(!unlocked)authenticate()}
-            if(unlocked) MoneyTrack() else MaterialTheme{Surface(Modifier.fillMaxSize(),color=Deep){Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){
+            if(unlocked) GoogleGate(store){user->MoneyTrack(user)} else MaterialTheme{Surface(Modifier.fillMaxSize(),color=Deep){Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){
                 Logo(Modifier.size(88.dp));Text("MoneyTrack",fontSize=28.sp,color=Color.White,fontWeight=FontWeight.Bold)
                 Button(onClick={authenticate()}){Text("Unlock / فتح القفل")}
                 Text("Use your device PIN, pattern or password.",color=Mint,fontSize=13.sp)
@@ -84,6 +85,7 @@ internal class Store(context: Context) {
         return raw
     }
     fun put(key:String,value:String){check(prefs.edit().putString(key,vault.encrypt(value)).commit())}
+    fun clear(){check(prefs.edit().clear().commit())}
     fun replaceAll(values:Map<String,String>){val editor=prefs.edit();values.forEach{(k,v)->editor.putString(k,vault.encrypt(v))};check(editor.commit())}
     fun load(): List<Entry> {
         val array = JSONArray(get("entries","[]"))
@@ -99,7 +101,7 @@ internal class Store(context: Context) {
     }
 }
 
-@Composable private fun MoneyTrack() {
+@Composable private fun MoneyTrack(user:FirebaseUser?) {
     val context = LocalContext.current
     val store = remember { Store(context) }
     var ar by remember { mutableStateOf(store.get("lang",if(java.util.Locale.getDefault().language=="ar") "ar" else "en")=="ar") }
@@ -121,6 +123,7 @@ internal class Store(context: Context) {
     var editing by remember { mutableStateOf<Entry?>(null) }
     var delete by remember { mutableStateOf<Entry?>(null) }
     var initialIncome by remember{mutableStateOf(false)}
+    val commerce=rememberCommerce()
     MaterialTheme(colorScheme=moneyScheme(dark),shapes=moneyShapes) {
         CompositionLocalProvider(LocalLayoutDirection provides if(ar) LayoutDirection.Rtl else LayoutDirection.Ltr) {
             if(splash) {
@@ -169,6 +172,7 @@ internal class Store(context: Context) {
                                 item { Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={reportMonth=month.minusMonths(1)}){Text("‹")};Text(tr(ar,"Monthly report","التقرير الشهري")+" · "+month,Modifier.weight(1f),fontWeight=FontWeight.Bold);TextButton(onClick={reportMonth=month.plusMonths(1)}){Text("›")}} }
                                 item { SpendingDonut(ar,monthly,money) }
                                 item { Insights(ar,entries,month,money,budget) }
+                                item { if(commerce.pro) AdvancedTrend(ar,entries,month,money) else ProBanner(ar){module="pro"} }
                                 item { Card { Column(Modifier.fillMaxWidth().padding(20.dp)) {
                                     Text(tr(ar,"Income vs expenses","الدخل مقابل المصروفات"),fontWeight=FontWeight.Bold)
                                     Spacer(Modifier.height(15.dp))
@@ -193,8 +197,8 @@ internal class Store(context: Context) {
                             else -> {
                                 item { Text(tr(ar,"More","المزيد"),fontWeight=FontWeight.Bold,fontSize=24.sp) }
                                 item { ProBanner(ar){module="pro"} }
-                                item { ProfileCard(ar){module="profile"} }
-                                item { FeatureMenu(ar){module=it} }
+                                item { ProfileCard(ar,user?.displayName){module="profile"} }
+                                item { FeatureMenu(ar,commerce.pro){module=it} }
                                 item { Card { Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                                     Text(tr(ar,"Language","اللغة"),fontWeight=FontWeight.Bold)
                                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -212,15 +216,15 @@ internal class Store(context: Context) {
                                 } } }
                                 item { BudgetSettings(ar,budget,currency) { budget=it;store.put("budget",it.toString()) } }
                                 item { Card { Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                                    Text("MoneyTrack V1.3 · Build 4",fontWeight=FontWeight.Bold)
+                                    Text("MoneyTrack V1.4 · Build 5",fontWeight=FontWeight.Bold)
                                     Text(tr(ar,"Test build. Local records encrypted; security and device tests pending. No bank connections.","نسخة اختبارية. السجلات المحلية مشفرة، ولم تكتمل اختبارات الأمان والأجهزة. لا اتصال بالبنوك."),fontSize=13.sp)
                                 } } }
                             }
                         }
                     }
                 }
-                if(module=="profile") ProfileDialog(ar,store){module=""}
-                else if(module=="pro") ProDialog(ar){module=""}
+                if(module=="profile") ProfileDialog(ar,user,store){module=""}
+                else if(module=="pro") ProDialog(ar,commerce){module=""}
                 else if(module.isNotEmpty()) FeatureDialog(module,ar,currency,store,accounts,entries,budget,onAccounts={accounts=it;saveAccounts(store,it)},onEntries={entries=it;store.save(it)},onRestore={entries=store.load();accounts=loadAccounts(store);budget=store.get("budget","0").toLong();currency=store.get("currency","EGP");module=""},onClose={module="";expenseCategories=loadCategories(store,false);incomeCategories=loadCategories(store,true)})
                 if(editor) EntryEditor(ar,editing,currency,accounts,expenseCategories,incomeCategories,initialIncome,onClose={editor=false},onSave={ e ->
                     entries=entries.filterNot{it.id==e.id}+e
