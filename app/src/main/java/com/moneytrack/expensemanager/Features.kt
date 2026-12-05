@@ -1,5 +1,9 @@
 package com.moneytrack.expensemanager
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
@@ -42,7 +46,15 @@ internal fun trackers(store:Store,key:String):List<Tracker>{
 private fun saveTrackers(store:Store,key:String,rows:List<Tracker>){val a=JSONArray();rows.forEach{a.put(JSONObject().put("id",it.id).put("name",it.name).put("target",it.target).put("paid",it.paid).put("due",it.due).put("frequency",it.frequency))};store.put(key,a.toString())}
 private fun features(ar:Boolean)=listOf("accounts" to tr(ar,"Accounts & transfers","الحسابات والتحويلات"),"goals" to tr(ar,"Savings goals","أهداف الادخار"),"debts" to tr(ar,"Debts payable","الديون المستحقة عليك"),"receivables" to tr(ar,"Money owed to you","الديون المستحقة لك"),"bills" to tr(ar,"Bills & subscriptions","الفواتير والاشتراكات"),"calendar" to tr(ar,"Financial calendar","التقويم المالي"),"tools" to tr(ar,"Financial calculators","الحاسبات المالية"),"export" to tr(ar,"Reports & backup","التقارير والنسخ الاحتياطي"),"receipt" to tr(ar,"Scan receipt","قراءة فاتورة"),"recurring" to tr(ar,"Recurring transactions","المعاملات المتكررة"),"categories" to tr(ar,"Custom categories","التصنيفات المخصصة"),"categoryBudget" to tr(ar,"Category budgets","ميزانيات التصنيفات"),"privacy" to tr(ar,"Privacy & reminders","الخصوصية والتذكيرات")) + if(adsAvailable())listOf("ads" to tr(ar,"Test ads","اختبار الإعلانات"))else emptyList()
 @Composable internal fun FeatureMenu(ar:Boolean,select:(String)->Unit){
-    Card{Column(Modifier.fillMaxWidth().padding(12.dp)){features(ar).forEach{(k,label)->TextButton(onClick={select(k)},modifier=Modifier.fillMaxWidth()){Text(label,Modifier.weight(1f));Text("›")};HorizontalDivider()}}}
+    Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
+        Text(tr(ar,"Money tools","الأدوات المالية"),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+        features(ar).chunked(2).forEach{pair->Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
+            pair.forEach{(k,label)->Card(onClick={select(k)},modifier=Modifier.weight(1f),shape=RoundedCornerShape(20.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)){
+                Column(Modifier.fillMaxWidth().heightIn(min=112.dp).padding(14.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){MoneyIcon(featureIcon(k),MaterialTheme.colorScheme.primary,42.dp);Text(label,fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodyMedium)}
+            }}
+            if(pair.size==1)Spacer(Modifier.weight(1f))
+        }}
+    }
 }
 @Composable internal fun Insights(ar:Boolean,entries:List<Entry>,month:YearMonth,money:(Long)->String,budget:Long){
     val spent=Ledger.total(Ledger.monthly(entries,month),false)
@@ -60,7 +72,7 @@ private fun features(ar:Boolean)=listOf("accounts" to tr(ar,"Accounts & transfer
 }
 @Composable internal fun FeatureDialog(key:String,ar:Boolean,currency:String,store:Store,accounts:List<Account>,entries:List<Entry>,budget:Long,onAccounts:(List<Account>)->Unit,onEntries:(List<Entry>)->Unit,onRestore:()->Unit,onClose:()->Unit){
     val money:(Long)->String={Ledger.format(it)+" "+currency}
-    AlertDialog(onDismissRequest=onClose,title={Text(features(ar).first{it.first==key}.second)},text={
+    AlertDialog(onDismissRequest=onClose,title={Row(verticalAlignment=Alignment.CenterVertically){MoneyIcon(featureIcon(key),MaterialTheme.colorScheme.primary,44.dp);Spacer(Modifier.width(10.dp));Text(features(ar).first{it.first==key}.second,style=MaterialTheme.typography.titleLarge)}},text={
         Column(Modifier.fillMaxWidth().heightIn(max=520.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
             when(key){
                 "accounts"->AccountsPanel(ar,accounts,entries,money,onAccounts,onEntries)
