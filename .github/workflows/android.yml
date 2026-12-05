@@ -37,18 +37,22 @@ jobs:
         env:
           MONEYTRACK_PLAY_PUBLIC_KEY: ${{ secrets.MONEYTRACK_PLAY_PUBLIC_KEY }}
           MONEYTRACK_ENABLE_BILLING_TEST: ${{ vars.MONEYTRACK_ENABLE_BILLING_TEST }}
+          MONEYTRACK_ADMOB_APP_ID: ${{ secrets.MONEYTRACK_ADMOB_APP_ID }}
+          MONEYTRACK_ADMOB_BANNER_ID: ${{ secrets.MONEYTRACK_ADMOB_BANNER_ID }}
+          MONEYTRACK_ADMOB_REWARDED_ID: ${{ secrets.MONEYTRACK_ADMOB_REWARDED_ID }}
+          MONEYTRACK_ENABLE_REAL_ADS: ${{ vars.MONEYTRACK_ENABLE_REAL_ADS }}
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:bundleRelease
       - name: Upload test APK
         uses: actions/upload-artifact@v4
         with:
-          name: MoneyTrack-V1.4-Build5-APK
+          name: MoneyTrack-V1.5-Build6-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
       - name: Upload unsigned release bundle
         uses: actions/upload-artifact@v4
         with:
-          name: MoneyTrack-V1.4-Build5-unsigned-AAB
+          name: MoneyTrack-V1.5-Build6-unsigned-AAB
           path: app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 14

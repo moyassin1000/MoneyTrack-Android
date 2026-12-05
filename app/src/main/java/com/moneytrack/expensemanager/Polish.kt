@@ -45,6 +45,7 @@ internal fun categoryIcon(category:String,income:Boolean):ImageVector=when(categ
     else->if(income)Icons.Rounded.ArrowDownward else Icons.Rounded.Payments
 }
 internal fun featureIcon(key:String):ImageVector=when(key){
+    "assistant"->Icons.Rounded.Insights
     "accounts"->Icons.Rounded.AccountBalanceWallet
     "goals"->Icons.Rounded.Savings
     "debts"->Icons.Rounded.CreditCard

@@ -124,6 +124,8 @@ internal class Store(context: Context) {
     var delete by remember { mutableStateOf<Entry?>(null) }
     var initialIncome by remember{mutableStateOf(false)}
     val commerce=rememberCommerce()
+    val ads=rememberMoneyAds(!commerce.pro&&!splash)
+    var rewardReport by remember{mutableStateOf(false)}
     MaterialTheme(colorScheme=moneyScheme(dark),shapes=moneyShapes) {
         CompositionLocalProvider(LocalLayoutDirection provides if(ar) LayoutDirection.Rtl else LayoutDirection.Ltr) {
             if(splash) {
@@ -152,6 +154,7 @@ internal class Store(context: Context) {
                                 item { BalanceHero(ar,balance,received,spent,homeMoney,hidden){hidden=!hidden} }
                                 item { QuickActions(ar,onIncome={initialIncome=true;editing=null;editor=true},onExpense={initialIncome=false;editing=null;editor=true},onWallet={module="accounts"},onReceipt={module="receipt"}) }
                                 item { BudgetCard(ar,budget,spent,homeMoney) }
+                                item { AssistantSummary(ar,entries,budget,store,homeMoney,hidden){module="assistant"} }
                                 item { SpendingDonut(ar,monthly,homeMoney) }
                                 item { Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) { Text(tr(ar,"Recent transactions","آخر المعاملات"),Modifier.weight(1f),fontWeight=FontWeight.Bold,fontSize=20.sp); TextButton(onClick={tab=1}) { Text(tr(ar,"See all","عرض الكل")) } } }
                                 if(entries.isEmpty()) item { EmptyCard(ar) }
@@ -172,7 +175,8 @@ internal class Store(context: Context) {
                                 item { Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={reportMonth=month.minusMonths(1)}){Text("‹")};Text(tr(ar,"Monthly report","التقرير الشهري")+" · "+month,Modifier.weight(1f),fontWeight=FontWeight.Bold);TextButton(onClick={reportMonth=month.plusMonths(1)}){Text("›")}} }
                                 item { SpendingDonut(ar,monthly,money) }
                                 item { Insights(ar,entries,month,money,budget) }
-                                item { if(commerce.pro) AdvancedTrend(ar,entries,month,money) else ProBanner(ar){module="pro"} }
+                                item { if(commerce.pro||rewardReport)AdvancedTrend(ar,entries,month,money) else Column(verticalArrangement=Arrangement.spacedBy(8.dp)){ProBanner(ar){module="pro"};RewardReportButton(ar,ads){rewardReport=true}} }
+                                if(!commerce.pro&&module.isEmpty()&&!editor&&delete==null)item(key="report_ad"){MoneyBanner(ar,ads)}
                                 item { Card { Column(Modifier.fillMaxWidth().padding(20.dp)) {
                                     Text(tr(ar,"Income vs expenses","الدخل مقابل المصروفات"),fontWeight=FontWeight.Bold)
                                     Spacer(Modifier.height(15.dp))
@@ -199,6 +203,7 @@ internal class Store(context: Context) {
                                 item { ProBanner(ar){module="pro"} }
                                 item { ProfileCard(ar,user?.displayName){module="profile"} }
                                 item { FeatureMenu(ar,commerce.pro){module=it} }
+                                if(!commerce.pro&&ads.privacyRequired)item{AdPrivacyButton(ar,ads)}
                                 item { Card { Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                                     Text(tr(ar,"Language","اللغة"),fontWeight=FontWeight.Bold)
                                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -216,7 +221,7 @@ internal class Store(context: Context) {
                                 } } }
                                 item { BudgetSettings(ar,budget,currency) { budget=it;store.put("budget",it.toString()) } }
                                 item { Card { Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                                    Text("MoneyTrack V1.4 · Build 5",fontWeight=FontWeight.Bold)
+                                    Text("MoneyTrack V1.5 · Build 6",fontWeight=FontWeight.Bold)
                                     Text(tr(ar,"Test build. Local records encrypted; security and device tests pending. No bank connections.","نسخة اختبارية. السجلات المحلية مشفرة، ولم تكتمل اختبارات الأمان والأجهزة. لا اتصال بالبنوك."),fontSize=13.sp)
                                 } } }
                             }
