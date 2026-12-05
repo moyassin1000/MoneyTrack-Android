@@ -221,7 +221,7 @@ internal class Store(context: Context) {
                                 } } }
                                 item { BudgetSettings(ar,budget,currency) { budget=it;store.put("budget",it.toString()) } }
                                 item { Card { Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                                    Text("MoneyTrack V1.5 · Build 6",fontWeight=FontWeight.Bold)
+                                    Text("MoneyTrack V1.6 · Build 7",fontWeight=FontWeight.Bold)
                                     Text(tr(ar,"Test build. Local records encrypted; security and device tests pending. No bank connections.","نسخة اختبارية. السجلات المحلية مشفرة، ولم تكتمل اختبارات الأمان والأجهزة. لا اتصال بالبنوك."),fontSize=13.sp)
                                 } } }
                             }

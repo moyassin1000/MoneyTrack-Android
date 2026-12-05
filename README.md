@@ -1,2 +1,6 @@
 # MoneyTrack V1.5 Build 6
 Development build. Retains encrypted local ledger, accounts, budgeting, OCR, backup, reports, Arabic/English, optional configured Google login and usage analytics, and gated developer billing. New: organized full-page modules and assistant with daily allowance, projections, like-for-like monthly comparison, weekly trend, duplicate warnings and upcoming debts/bills. AdMob SDK and UMP in debug and release; banner in reports and voluntary rewarded report unlock; debug uses test IDs only, release ads off by default. See docs/ADMOB_SETUP.md and docs/GOOGLE_SETUP.md. No commercial payment or advertising enabled without configuration. Device/security tests and production signing remain pending. Existing debug signing may vary; back up before changing builds. JDK17, Gradle8.9, SDK35.
+
+
+## V1.6 Build 7 — permanent release signing
+Target API 36, AGP 8.10.1, Gradle 8.11.1. Signed release APK/AAB are published only after verification of pinned certificate. With no signing secret, CI compiles/tests but publishes no distributable files. See docs/SIGNING.md. Play review, 16 KB native-library compatibility, privacy, billing/ads configuration and device testing remain separate prerequisites. Old debug APKs are not the permanent signing baseline.

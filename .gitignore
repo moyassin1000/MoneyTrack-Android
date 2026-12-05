@@ -8,3 +8,9 @@ local.properties
 *.aab
 
 app/google-services.json
+
+*.p12
+*.pfx
+*MONEYTRACK_SIGNING_JSON*
+*PRIVATE_SIGNING_BACKUP*
+signed-output/

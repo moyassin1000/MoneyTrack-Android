@@ -20,12 +20,13 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: '8.11.1'
+          cache-disabled: true
       - uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools'
       - name: Install SDK
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
       - name: Optional Firebase configuration
         env:
           FIREBASE_CONFIG: ${{ secrets.MONEYTRACK_GOOGLE_SERVICES_JSON }}
@@ -33,6 +34,40 @@ jobs:
           if [ -n "$FIREBASE_CONFIG" ]; then
             printf '%s' "$FIREBASE_CONFIG" > app/google-services.json
           fi
+      - name: Prepare permanent signing
+        env:
+          SIGNING_JSON: ${{ secrets.MONEYTRACK_SIGNING_JSON }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "$SIGNING_JSON" ]; then
+            echo "SIGNING_READY=false" >> "$GITHUB_ENV"
+            echo "::warning::Signing secret missing. Compile/test only; no distributable files."
+            exit 0
+          fi
+          python3 - <<'PY'
+          import os, json, base64, pathlib, re
+          data=json.loads(os.environ["SIGNING_JSON"])
+          pwd=data["password"]
+          if not re.fullmatch(r"[A-Za-z0-9_-]{20,100}",pwd) or data.get("alias")!="moneytrack":
+              raise SystemExit("Invalid signing configuration")
+          print("::add-mask::"+pwd)
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])/"moneytrack-release.p12"
+          p.write_bytes(base64.b64decode(data["keystore_b64"],validate=True))
+          p.chmod(0o600)
+          with open(os.environ["GITHUB_ENV"],"a") as f:
+              f.write("MONEYTRACK_KEYSTORE_PATH="+str(p)+"\n")
+              f.write("MONEYTRACK_KEYSTORE_PASSWORD="+pwd+"\n")
+              f.write("SIGNING_READY=true\n")
+          PY
+      - name: Verify permanent certificate
+        if: env.SIGNING_READY == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual=$(keytool -exportcert -alias moneytrack -storetype PKCS12 -keystore "$MONEYTRACK_KEYSTORE_PATH" -storepass:env MONEYTRACK_KEYSTORE_PASSWORD | openssl dgst -sha256 -r | cut -d' ' -f1)
+          test "$actual" = "4e77203fe09b192490a83b5c1eecbd36b1e24b6872d3ea3c1241026f55dca61b" || { echo "::error::Signing certificate mismatch; refusing to build"; exit 1; }
+          echo "Permanent certificate verified: $actual"
       - name: Build and test
         env:
           MONEYTRACK_PLAY_PUBLIC_KEY: ${{ secrets.MONEYTRACK_PLAY_PUBLIC_KEY }}
@@ -41,18 +76,48 @@ jobs:
           MONEYTRACK_ADMOB_BANNER_ID: ${{ secrets.MONEYTRACK_ADMOB_BANNER_ID }}
           MONEYTRACK_ADMOB_REWARDED_ID: ${{ secrets.MONEYTRACK_ADMOB_REWARDED_ID }}
           MONEYTRACK_ENABLE_REAL_ADS: ${{ vars.MONEYTRACK_ENABLE_REAL_ADS }}
-        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:bundleRelease
-      - name: Upload test APK
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease :app:bundleRelease
+      - name: Verify signed APK and AAB
+        if: env.SIGNING_READY == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p signed-output
+          apk="app/build/outputs/apk/release/app-release.apk"
+          aab="app/build/outputs/bundle/release/app-release.aab"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/moneytrack-apk-cert.txt"
+          actual=$(awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {print tolower($2);exit}' "$RUNNER_TEMP/moneytrack-apk-cert.txt")
+          test "$actual" = "4e77203fe09b192490a83b5c1eecbd36b1e24b6872d3ea3c1241026f55dca61b"
+          jarsigner -verify "$aab"
+          actual=$(keytool -printcert -jarfile "$aab" -rfc | openssl x509 -outform DER | openssl dgst -sha256 -r | cut -d' ' -f1)
+          test "$actual" = "4e77203fe09b192490a83b5c1eecbd36b1e24b6872d3ea3c1241026f55dca61b"
+          cp "$apk" signed-output/MoneyTrack-V1.6-Build7.apk
+          cp "$aab" signed-output/MoneyTrack-V1.6-Build7.aab
+          sha256sum signed-output/* > signed-output/SHA256SUMS.txt
+      - name: Upload verified signed APK
+        if: env.SIGNING_READY == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: MoneyTrack-V1.5-Build6-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: MoneyTrack-V1.6-Build7-SIGNED-APK
+          path: signed-output/MoneyTrack-V1.6-Build7.apk
           if-no-files-found: error
-          retention-days: 14
-      - name: Upload unsigned release bundle
+          retention-days: 30
+      - name: Upload verified signed AAB
+        if: env.SIGNING_READY == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: MoneyTrack-V1.5-Build6-unsigned-AAB
-          path: app/build/outputs/bundle/release/app-release.aab
+          name: MoneyTrack-V1.6-Build7-SIGNED-AAB
+          path: signed-output/MoneyTrack-V1.6-Build7.aab
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
+      - name: Upload file hashes
+        if: env.SIGNING_READY == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: MoneyTrack-V1.6-Build7-checksums
+          path: signed-output/SHA256SUMS.txt
+          retention-days: 30
+      - name: Remove private signing material
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/moneytrack-release.p12"

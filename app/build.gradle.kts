@@ -19,15 +19,31 @@ val adBanner=adSetting("MONEYTRACK_ADMOB_BANNER_ID")
 val adReward=adSetting("MONEYTRACK_ADMOB_REWARDED_ID")
 val realAds=System.getenv("MONEYTRACK_ENABLE_REAL_ADS")=="true" && adApp.isNotEmpty() && adBanner.isNotEmpty() && adReward.isNotEmpty() && listOf(adApp,adBanner,adReward).none{it.startsWith("ca-app-pub-3940256099942544")}
 if(System.getenv("MONEYTRACK_ENABLE_REAL_ADS")=="true") require(realAds){"Real AdMob requires three valid non-test IDs"}
+val permanentStore=System.getenv("MONEYTRACK_KEYSTORE_PATH")?.let{file(it)}
+val permanentPassword=System.getenv("MONEYTRACK_KEYSTORE_PASSWORD")
+val permanentSigning=permanentStore!=null&&permanentPassword?.isNotBlank()==true
+if(permanentSigning)require(permanentStore!!.isFile){"Permanent signing file missing"}
 android {
+    signingConfigs {
+        if(permanentSigning) create("moneytrackPermanent") {
+            storeFile=permanentStore!!
+            storeType="PKCS12"
+            storePassword=permanentPassword!!
+            keyAlias="moneytrack"
+            keyPassword=permanentPassword
+            enableV1Signing=true
+            enableV2Signing=true
+            enableV3Signing=true
+        }
+    }
     namespace = "com.moneytrack.expensemanager"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig {
         applicationId = "com.moneytrack.expensemanager"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 6
-        versionName = "1.5.0"
+        targetSdk = 36
+        versionCode = 7
+        versionName = "1.6.0"
         resValue("string", "moneytrack_play_public_key", billingKey.ifBlank { "NOT_CONFIGURED" })
     }
     buildTypes {
@@ -39,6 +55,7 @@ android {
             resValue("string","moneytrack_reward_id",adTestReward)
         }
         release {
+            if(permanentSigning)signingConfig=signingConfigs.getByName("moneytrackPermanent")
             resValue("bool","moneytrack_billing_enabled","false")
             manifestPlaceholders["admobAppId"]=if(realAds)adApp else adTestApp
             resValue("bool","moneytrack_ads_enabled",realAds.toString())
