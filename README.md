@@ -1,6 +1,3 @@
-# MoneyTrack Android
-Commercial personal finance app under development. V1.0.0 Build 1 is an initial test build, not a production release.
-
-Features: animated icon convergence splash; bilingual Arabic/English UI; local income/expense ledger with add/edit/delete; monthly dashboard and budget; category report; EGP/USD/EUR currency display (single ledger currency); dark mode. No cloud, ads, bank access or analytics in Build 1. Local data is not yet encrypted; do not use for sensitive real financial data until security work is completed.
-
-Build with JDK 17, Android SDK 35 and Gradle 8.9: `gradle :app:assembleDebug :app:testDebugUnitTest :app:bundleRelease`. GitHub Actions uploads debug APK and unsigned release AAB. Play signing, privacy review, encrypted storage, monetization, expanded reports and other roadmap features are pending.
+# MoneyTrack — V1.1 Build 2
+Development build, not production-ready. Animated icon splash, Arabic/English, dark mode, encrypted local ledger with migration, accounts and paired transfers, monthly budget and reports, search, savings/debt/bill trackers, calendar, calculators, PDF/CSV exports, password-encrypted backup export/validated replace restore. Tracker payments are manual and separate from ledger. Single currency per ledger. No bank/cloud connectivity.
+Build: JDK 17, Gradle 8.9, Android SDK 35. GitHub Actions generates debug APK and unsigned AAB. Debug signing may differ across runners. No sensitive test data. Pending: comprehensive device and security testing, recovery snapshot UI, notifications and automatic recurring transactions, per-category budgets, custom categories, OCR, CSV import/XLSX, multi-currency, app lock, further languages, ads/UMP, Play Billing, store assets and production signing/compliance.

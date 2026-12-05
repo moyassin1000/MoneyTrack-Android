@@ -46,8 +46,8 @@ private val Expense = Color(0xFFCD4545)
 private val cats = listOf("Food","Transport","Shopping","Bills","Health","Other")
 private val incomes = listOf("Salary","Freelance","Gift","Other")
 private val arabicCats = mapOf("Food" to "الطعام","Transport" to "المواصلات","Shopping" to "التسوق","Bills" to "الفواتير","Health" to "الصحة","Other" to "أخرى","Salary" to "الراتب","Freelance" to "عمل حر","Gift" to "هدية")
-private fun tr(ar: Boolean, en: String, arabic: String) = if(ar) arabic else en
-private fun cat(ar: Boolean, value: String) = if(ar) arabicCats[value] ?: value else value
+internal fun tr(ar: Boolean, en: String, arabic: String) = if(ar) arabic else en
+internal fun cat(ar: Boolean, value: String) = if(ar) arabicCats[value] ?: value else value
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -56,20 +56,27 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private class Store(context: Context) {
+internal class Store(context: Context) {
     private val prefs = context.getSharedPreferences("moneytrack", Context.MODE_PRIVATE)
-    fun get(key:String, fallback:String) = prefs.getString(key, fallback) ?: fallback
-    fun put(key:String,value:String) = prefs.edit().putString(key,value).apply()
-    fun load(): List<Entry> = runCatching {
+    private val vault=Vault()
+    fun get(key:String,fallback:String):String {
+        val raw=prefs.getString(key,null)?:return fallback
+        if(raw.startsWith("v2:"))return vault.decrypt(raw)
+        put(key,raw)
+        return raw
+    }
+    fun put(key:String,value:String){check(prefs.edit().putString(key,vault.encrypt(value)).commit())}
+    fun replaceAll(values:Map<String,String>){val editor=prefs.edit();values.forEach{(k,v)->editor.putString(k,vault.encrypt(v))};check(editor.commit())}
+    fun load(): List<Entry> {
         val array = JSONArray(get("entries","[]"))
-        (0 until array.length()).map {
+        return (0 until array.length()).map {
             val o = array.getJSONObject(it)
-            Entry(o.getString("id"),o.getLong("cents"),o.getBoolean("income"),o.getString("category"),o.getString("note"),o.getString("date"))
+            Entry(o.getString("id"),o.getLong("cents"),o.getBoolean("income"),o.getString("category"),o.getString("note"),o.getString("date"),o.optString("account","cash"),o.optString("transfer",""))
         }
-    }.getOrDefault(emptyList())
+    }
     fun save(entries: List<Entry>) {
         val array = JSONArray()
-        entries.forEach { e -> array.put(JSONObject().put("id",e.id).put("cents",e.cents).put("income",e.income).put("category",e.category).put("note",e.note).put("date",e.date)) }
+        entries.forEach { e -> array.put(JSONObject().put("id",e.id).put("cents",e.cents).put("income",e.income).put("category",e.category).put("note",e.note).put("date",e.date).put("account",e.account).put("transfer",e.transfer)) }
         put("entries",array.toString())
     }
 }
@@ -81,6 +88,12 @@ private class Store(context: Context) {
     var dark by remember { mutableStateOf(store.get("dark","false")=="true") }
     var currency by remember { mutableStateOf(store.get("currency","EGP")) }
     var entries by remember { mutableStateOf(store.load()) }
+    var accounts by remember { mutableStateOf(loadAccounts(store)) }
+    var search by remember { mutableStateOf("") }
+    var typeFilter by remember { mutableIntStateOf(0) }
+    var reportMonth by remember { mutableStateOf(YearMonth.now()) }
+    var module by remember { mutableStateOf("") }
+    var hidden by remember { mutableStateOf(false) }
     var budget by remember { mutableStateOf(store.get("budget","0").toLongOrNull() ?: 0L) }
     var tab by remember { mutableIntStateOf(0) }
     var splash by remember { mutableStateOf(true) }
@@ -97,7 +110,7 @@ private class Store(context: Context) {
                 val monthly = Ledger.monthly(entries,month)
                 val spent = Ledger.total(monthly,false)
                 val received = Ledger.total(monthly,true)
-                val balance = Ledger.total(entries,true)-Ledger.total(entries,false)
+                val balance = accounts.sumOf{it.opening}+Ledger.total(entries,true)-Ledger.total(entries,false)
                 val money: (Long)->String = { Ledger.format(it)+" "+currency }
                 Scaffold(
                     topBar = { Surface(color=Deep) { Row(Modifier.fillMaxWidth().statusBarsPadding().padding(20.dp,14.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -107,7 +120,7 @@ private class Store(context: Context) {
                     } } },
                     floatingActionButton = { if(tab==0 || tab==1) FloatingActionButton(onClick={editing=null;editor=true},containerColor=Emerald,contentColor=Color.White) { Text("+",fontSize=30.sp) } },
                     bottomBar = { NavigationBar {
-                        listOf(tr(ar,"Home","الرئيسية"),tr(ar,"Activity","المعاملات"),tr(ar,"Reports","التقارير"),tr(ar,"Settings","الإعدادات")).forEachIndexed { i,label ->
+                        listOf(tr(ar,"Home","الرئيسية"),tr(ar,"Activity","المعاملات"),tr(ar,"Reports","التقارير"),tr(ar,"More","المزيد")).forEachIndexed { i,label ->
                             NavigationBarItem(selected=tab==i,onClick={tab=i},icon={Text(listOf("⌂","≡","▥","⚙")[i],fontSize=24.sp)},label={Text(label,fontSize=11.sp)})
                         }
                     } }
@@ -117,8 +130,8 @@ private class Store(context: Context) {
                             0 -> {
                                 item { Surface(shape=RoundedCornerShape(24.dp),color=Deep) {
                                     Column(Modifier.fillMaxWidth().padding(22.dp)) {
-                                        Text(tr(ar,"Total balance","إجمالي الرصيد"),color=Mint)
-                                        Text(money(balance),color=Color.White,fontSize=32.sp,fontWeight=FontWeight.Bold)
+                                        Row(verticalAlignment=Alignment.CenterVertically){Text(tr(ar,"Total balance","إجمالي الرصيد"),Modifier.weight(1f),color=Mint);TextButton(onClick={hidden=!hidden}){Text(if(hidden)tr(ar,"Show","إظهار") else tr(ar,"Hide","إخفاء"),color=Mint)}}
+                                        Text(if(hidden) "••••••" else money(balance),color=Color.White,fontSize=32.sp,fontWeight=FontWeight.Bold)
                                         Spacer(Modifier.height(14.dp))
                                         Text(month.toString(),color=Mint,fontSize=12.sp)
                                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -130,15 +143,22 @@ private class Store(context: Context) {
                                 item { BudgetCard(ar,budget,spent,money) }
                                 item { Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) { Text(tr(ar,"Recent transactions","آخر المعاملات"),Modifier.weight(1f),fontWeight=FontWeight.Bold,fontSize=20.sp); TextButton(onClick={tab=1}) { Text(tr(ar,"See all","عرض الكل")) } } }
                                 if(entries.isEmpty()) item { EmptyCard(ar) }
-                                items(entries.sortedByDescending{it.date}.take(5),key={it.id}) { e -> EntryCard(e,ar,money,{editing=e;editor=true},{delete=e}) }
+                                items(entries.sortedByDescending{it.date}.take(5),key={it.id}) { e -> EntryCard(e,ar,money,{if(e.transfer.isEmpty()){editing=e;editor=true}},{delete=e}) }
                             }
                             1 -> {
                                 item { Text(tr(ar,"All transactions","جميع المعاملات"),fontWeight=FontWeight.Bold,fontSize=24.sp) }
+                                item { OutlinedTextField(search,{search=it},label={Text(tr(ar,"Search","بحث"))},modifier=Modifier.fillMaxWidth(),singleLine=true) }
+                                item { Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf(tr(ar,"All","الكل"),tr(ar,"Income","دخل"),tr(ar,"Expense","مصروف")).forEachIndexed{i,s->FilterChip(selected=typeFilter==i,onClick={typeFilter=i},label={Text(s)})}} }
                                 if(entries.isEmpty()) item { EmptyCard(ar) }
-                                items(entries.sortedByDescending{it.date},key={it.id}) { e -> EntryCard(e,ar,money,{editing=e;editor=true},{delete=e}) }
+                                items(entries.filter{e->(typeFilter==0||(e.transfer.isEmpty()&&e.income==(typeFilter==1)))&&(search.isBlank()||listOf(e.note,e.category,e.date,Ledger.format(e.cents),accounts.find{it.id==e.account}?.name.orEmpty()).any{it.contains(search,true)})}.sortedByDescending{it.date},key={it.id}) { e -> EntryCard(e,ar,money,{if(e.transfer.isEmpty()){editing=e;editor=true}},{delete=e}) }
                             }
                             2 -> {
-                                item { Text(tr(ar,"Monthly report","التقرير الشهري")+" · "+month,fontWeight=FontWeight.Bold,fontSize=22.sp) }
+                                val month=reportMonth
+                                val monthly=Ledger.monthly(entries,month)
+                                val spent=Ledger.total(monthly,false)
+                                val received=Ledger.total(monthly,true)
+                                item { Row(verticalAlignment=Alignment.CenterVertically){TextButton(onClick={reportMonth=month.minusMonths(1)}){Text("‹")};Text(tr(ar,"Monthly report","التقرير الشهري")+" · "+month,Modifier.weight(1f),fontWeight=FontWeight.Bold);TextButton(onClick={reportMonth=month.plusMonths(1)}){Text("›")}} }
+                                item { Insights(ar,entries,month,money,budget) }
                                 item { Card { Column(Modifier.fillMaxWidth().padding(20.dp)) {
                                     Text(tr(ar,"Income vs expenses","الدخل مقابل المصروفات"),fontWeight=FontWeight.Bold)
                                     Spacer(Modifier.height(15.dp))
@@ -151,7 +171,7 @@ private class Store(context: Context) {
                                     Spacer(Modifier.height(16.dp))
                                     Text(tr(ar,"Net cash flow","صافي التدفق النقدي")+": "+money(received-spent),fontWeight=FontWeight.Bold)
                                 } } }
-                                val groups = monthly.filter{!it.income}.groupBy{it.category}.mapValues{(_,v)->v.sumOf{it.cents}}.entries.sortedByDescending{it.value}
+                                val groups = monthly.filter{!it.income&&it.transfer.isEmpty()}.groupBy{it.category}.mapValues{(_,v)->v.sumOf{it.cents}}.entries.sortedByDescending{it.value}
                                 item { Text(tr(ar,"Spending by category","المصروفات حسب التصنيف"),fontWeight=FontWeight.Bold,fontSize=20.sp) }
                                 if(groups.isEmpty()) item { EmptyCard(ar) }
                                 items(groups,key={it.key}) { g -> Card { Column(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -161,7 +181,8 @@ private class Store(context: Context) {
                                 } } }
                             }
                             else -> {
-                                item { Text(tr(ar,"Settings","الإعدادات"),fontWeight=FontWeight.Bold,fontSize=24.sp) }
+                                item { Text(tr(ar,"More","المزيد"),fontWeight=FontWeight.Bold,fontSize=24.sp) }
+                                item { FeatureMenu(ar){module=it} }
                                 item { Card { Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                                     Text(tr(ar,"Language","اللغة"),fontWeight=FontWeight.Bold)
                                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -174,23 +195,24 @@ private class Store(context: Context) {
                                     Text(tr(ar,"Ledger currency","عملة السجل"),fontWeight=FontWeight.Bold)
                                     Text(tr(ar,"Currency is locked after adding transactions. No exchange conversion.","تثبت العملة بعد تسجيل المعاملات. لا يوجد تحويل عملات."),fontSize=12.sp)
                                     Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                                        listOf("EGP","USD","EUR").forEach { c -> FilterChip(selected=currency==c,enabled=entries.isEmpty() && budget==0L,onClick={currency=c;store.put("currency",c)},label={Text(c)}) }
+                                        listOf("EGP","USD","EUR").forEach { c -> FilterChip(selected=currency==c,enabled=entries.isEmpty() && budget==0L && accounts.all{it.opening==0L},onClick={currency=c;store.put("currency",c)},label={Text(c)}) }
                                     }
                                 } } }
                                 item { BudgetSettings(ar,budget,currency) { budget=it;store.put("budget",it.toString()) } }
                                 item { Card { Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                                    Text("MoneyTrack V1.0 · Build 1",fontWeight=FontWeight.Bold)
-                                    Text(tr(ar,"Test build. Local storage is not encrypted yet. Do not enter sensitive real data. No ads or bank connections.","نسخة اختبارية. التخزين المحلي غير مشفر بعد. لا تدخل بيانات مالية حقيقية حساسة. لا توجد إعلانات أو اتصالات بنكية."),fontSize=13.sp)
+                                    Text("MoneyTrack V1.1 · Build 2",fontWeight=FontWeight.Bold)
+                                    Text(tr(ar,"Test build. Local records encrypted; security and device tests pending. No bank connections.","نسخة اختبارية. السجلات المحلية مشفرة، ولم تكتمل اختبارات الأمان والأجهزة. لا اتصال بالبنوك."),fontSize=13.sp)
                                 } } }
                             }
                         }
                     }
                 }
-                if(editor) EntryEditor(ar,editing,currency,onClose={editor=false},onSave={ e ->
+                if(module.isNotEmpty()) FeatureDialog(module,ar,currency,store,accounts,entries,budget,onAccounts={accounts=it;saveAccounts(store,it)},onEntries={entries=it;store.save(it)},onRestore={entries=store.load();accounts=loadAccounts(store);budget=store.get("budget","0").toLong();currency=store.get("currency","EGP");module=""},onClose={module=""})
+                if(editor) EntryEditor(ar,editing,currency,accounts,onClose={editor=false},onSave={ e ->
                     entries=entries.filterNot{it.id==e.id}+e
                     store.save(entries);editor=false
                 })
-                delete?.let { e -> AlertDialog(onDismissRequest={delete=null},title={Text(tr(ar,"Delete transaction?","حذف المعاملة؟"))},text={Text(money(e.cents)+" · "+cat(ar,e.category))},confirmButton={TextButton(onClick={entries=entries.filterNot{it.id==e.id};store.save(entries);delete=null}){Text(tr(ar,"Delete","حذف"))}},dismissButton={TextButton(onClick={delete=null}){Text(tr(ar,"Cancel","إلغاء"))}}) }
+                delete?.let { e -> AlertDialog(onDismissRequest={delete=null},title={Text(tr(ar,"Delete transaction?","حذف المعاملة؟"))},text={Text(money(e.cents)+" · "+cat(ar,e.category))},confirmButton={TextButton(onClick={entries=entries.filterNot{it.id==e.id||(e.transfer.isNotEmpty()&&it.transfer==e.transfer)};store.save(entries);delete=null}){Text(tr(ar,"Delete","حذف"))}},dismissButton={TextButton(onClick={delete=null}){Text(tr(ar,"Cancel","إلغاء"))}}) }
             }
         }
     }
@@ -259,7 +281,7 @@ private class Store(context: Context) {
     Card { Row(Modifier.fillMaxWidth().clickable(onClick=edit).padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
         Surface(shape=RoundedCornerShape(12.dp),color=if(e.income) Color(0xFFD4F8E4) else Color(0xFFFFE5E5)) { Text(if(e.income)"↙" else "↗",Modifier.padding(12.dp),fontSize=20.sp,color=if(e.income) Deep else Expense) }
         Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) { Text(cat(ar,e.category),fontWeight=FontWeight.Bold);Text(e.date+(if(e.note.isBlank()) "" else " · "+e.note),fontSize=12.sp,maxLines=2) }
+        Column(Modifier.weight(1f)) { Text(if(e.transfer.isNotEmpty())tr(ar,"Transfer","تحويل داخلي") else cat(ar,e.category),fontWeight=FontWeight.Bold);Text(e.date+(if(e.note.isBlank()) "" else " · "+e.note),fontSize=12.sp,maxLines=2) }
         Column(horizontalAlignment=Alignment.End) { Text((if(e.income) "+" else "−")+money(e.cents),fontWeight=FontWeight.Bold,color=if(e.income) MaterialTheme.colorScheme.primary else Expense);TextButton(onClick=delete,contentPadding=PaddingValues(0.dp)){Text(tr(ar,"Delete","حذف"),fontSize=11.sp)} }
     } }
 }
@@ -288,7 +310,8 @@ private class Store(context: Context) {
     } }
 }
 
-@Composable private fun EntryEditor(ar:Boolean,entry:Entry?,currency:String,onClose:()->Unit,onSave:(Entry)->Unit) {
+@Composable private fun EntryEditor(ar:Boolean,entry:Entry?,currency:String,accounts:List<Account>,onClose:()->Unit,onSave:(Entry)->Unit) {
+    var account by remember{mutableStateOf(entry?.account ?: "cash")}
     var income by remember{mutableStateOf(entry?.income ?: false)}
     var amount by remember{mutableStateOf(entry?.let{Ledger.format(it.cents)} ?: "")}
     var category by remember{mutableStateOf(entry?.category ?: "Food")}
@@ -305,8 +328,9 @@ private class Store(context: Context) {
             OutlinedTextField(value=amount,onValueChange={amount=it},label={Text(tr(ar,"Amount","المبلغ")+" ("+currency+")")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),singleLine=true,isError=amount.isNotBlank()&&parsed==null)
             var open by remember{mutableStateOf(false)}
             Box { OutlinedButton(onClick={open=true},modifier=Modifier.fillMaxWidth()){Text(cat(ar,category)+" ▾")}; DropdownMenu(expanded=open,onDismissRequest={open=false}) { (if(income)incomes else cats).forEach { c->DropdownMenuItem(text={Text(cat(ar,c))},onClick={category=c;open=false}) } } }
+            AccountPicker(ar,accounts,account){account=it}
             OutlinedTextField(value=date,onValueChange={date=it},label={Text("YYYY-MM-DD")},singleLine=true,isError=!validDate)
             OutlinedTextField(value=note,onValueChange={note=it.take(200)},label={Text(tr(ar,"Note","ملاحظات"))},maxLines=2)
         }
-    },confirmButton={Button(enabled=parsed!=null&&validDate,onClick={parsed?.let{onSave(Entry(entry?.id ?: UUID.randomUUID().toString(),it,income,category,note.trim(),date))}}){Text(tr(ar,"Save","حفظ"))}},dismissButton={TextButton(onClick=onClose){Text(tr(ar,"Cancel","إلغاء"))}})
+    },confirmButton={Button(enabled=parsed!=null&&validDate,onClick={parsed?.let{onSave(Entry(entry?.id ?: UUID.randomUUID().toString(),it,income,category,note.trim(),date,account))}}){Text(tr(ar,"Save","حفظ"))}},dismissButton={TextButton(onClick=onClose){Text(tr(ar,"Cancel","إلغاء"))}})
 }
