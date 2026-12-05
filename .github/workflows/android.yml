@@ -12,6 +12,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    outputs:
+      signed_ready: ${{ steps.release_ready.outputs.signed_ready }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -93,7 +95,7 @@ jobs:
           test "$actual" = "4e77203fe09b192490a83b5c1eecbd36b1e24b6872d3ea3c1241026f55dca61b"
           cp "$apk" signed-output/MoneyTrack-V1.6-Build7.apk
           cp "$aab" signed-output/MoneyTrack-V1.6-Build7.aab
-          sha256sum signed-output/* > signed-output/SHA256SUMS.txt
+          (cd signed-output && sha256sum *.apk *.aab > SHA256SUMS.txt)
       - name: Upload verified signed APK
         if: env.SIGNING_READY == 'true'
         uses: actions/upload-artifact@v4
@@ -157,7 +159,36 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
+      - name: Report verified release ready
+        id: release_ready
+        if: env.SIGNING_READY == 'true'
+        run: echo "signed_ready=true" >> "$GITHUB_OUTPUT"
       - name: Remove private signing material
         if: always()
         shell: bash
         run: rm -f "$RUNNER_TEMP/moneytrack-release.p12"
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main' && needs.build.outputs.signed_ready == 'true'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download verified signed files
+        uses: actions/download-artifact@v4
+        with:
+          name: MoneyTrack-V1.6-Build7-SIGNED-COMBINED
+          path: release-files
+      - name: Verify files and publish direct GitHub downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-files
+          sha256sum -c SHA256SUMS.txt
+          zip -0 MoneyTrack-V1.6-Build7-SIGNED.zip MoneyTrack-V1.6-Build7.apk MoneyTrack-V1.6-Build7.aab SHA256SUMS.txt
+          tag="v1.6.0-build7-run${GITHUB_RUN_NUMBER}-attempt${GITHUB_RUN_ATTEMPT}"
+          gh release create "$tag" MoneyTrack-V1.6-Build7.apk MoneyTrack-V1.6-Build7.aab MoneyTrack-V1.6-Build7-SIGNED.zip SHA256SUMS.txt --target "$GITHUB_SHA" --title "MoneyTrack V1.6.0 Build 7" --notes "Signed with the pinned permanent certificate. APK for sideloading; AAB for Google Play submission. Device and store review still required." --prerelease
