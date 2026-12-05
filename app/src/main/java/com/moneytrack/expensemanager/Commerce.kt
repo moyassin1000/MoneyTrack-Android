@@ -58,7 +58,7 @@ internal class Commerce(private val context:Context){
         val params=QueryProductDetailsParams.newBuilder().setProductList(listOf(QueryProductDetailsParams.Product.newBuilder().setProductId(PRO_ID).setProductType(BillingClient.ProductType.INAPP).build())).build()
         c.queryProductDetailsAsync(params){r,result->ui{
             detail=if(r.responseCode==BillingClient.BillingResponseCode.OK)result.productDetailsList.firstOrNull{it.productId==PRO_ID}else null
-            price=detail?.oneTimePurchaseOfferDetails?.formattedPrice
+            price=detail?.let{it.oneTimePurchaseOfferDetailsList?.firstOrNull()?:it.oneTimePurchaseOfferDetails}?.formattedPrice
             if(detail==null&&!pro&&status!="pending")status="unavailable"
         }}
         c.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.INAPP).build()){r,list->ui{if(r.responseCode==BillingClient.BillingResponseCode.OK)handle(list,true)else status="error"}}
@@ -78,7 +78,9 @@ internal class Commerce(private val context:Context){
     fun buy(activity:Activity){
         val c=client?:return;val d=detail?:return
         if(!enabled||!c.isReady||pro||busy||price==null)return
+        val offer=d.oneTimePurchaseOfferDetailsList?.firstOrNull()?:d.oneTimePurchaseOfferDetails?:return
         val builder=BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(d)
+        offer.offerToken?.takeIf{it.isNotBlank()}?.let{builder.setOfferToken(it)}
         val result=c.launchBillingFlow(activity,BillingFlowParams.newBuilder().setProductDetailsParamsList(listOf(builder.build())).build())
         busy=result.responseCode==BillingClient.BillingResponseCode.OK
         if(!busy)status=if(result.responseCode==BillingClient.BillingResponseCode.USER_CANCELED)"cancelled"else "error"

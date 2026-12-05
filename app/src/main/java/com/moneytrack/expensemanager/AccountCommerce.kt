@@ -42,7 +42,6 @@ private fun applyAnalytics(context:Context,allowed:Boolean){
         FirebaseAnalytics.ConsentType.AD_USER_DATA to FirebaseAnalytics.ConsentStatus.DENIED,
         FirebaseAnalytics.ConsentType.AD_PERSONALIZATION to FirebaseAnalytics.ConsentStatus.DENIED))
     a.setAnalyticsCollectionEnabled(allowed)
-    if(!allowed)a.resetAnalyticsData()
 }
 private suspend fun signIn(activity:Activity):FirebaseUser{
     val option=GetSignInWithGoogleOption.Builder(googleClient(activity)).build()
@@ -108,13 +107,13 @@ private suspend fun signIn(activity:Activity):FirebaseUser{
                 Text(user.displayName.orEmpty(),fontWeight=FontWeight.Bold);Text(user.email.orEmpty())
                 Text(tr(ar,"Your ledger stays on this phone. Signing out locks it until the original account signs in.","يظل السجل على هاتفك. بعد الخروج يلزم نفس الحساب للوصول إليه."))
                 HorizontalDivider()
-                Row(verticalAlignment=Alignment.CenterVertically){Text(tr(ar,"Share usage statistics","مشاركة إحصائيات الاستخدام"),Modifier.weight(1f));Switch(checked=allowed,onCheckedChange={v->allowed=v;store.put("analyticsOptIn",v.toString());applyAnalytics(context,v)},enabled=!busy)}
+                Row(verticalAlignment=Alignment.CenterVertically){Text(tr(ar,"Share usage statistics","مشاركة إحصائيات الاستخدام"),Modifier.weight(1f));Switch(checked=allowed,onCheckedChange={v->allowed=v;store.put("analyticsOptIn",v.toString());applyAnalytics(context,v);if(!v)FirebaseAnalytics.getInstance(context).resetAnalyticsData()},enabled=!busy)}
                 Text(tr(ar,"Optional usage analytics; no amounts, notes, categories or email are supplied as custom analytics events.","إحصائيات اختيارية؛ لا تُرسل مبالغ أو ملاحظات أو تصنيفات أو بريد كأحداث تحليلية مخصصة."),style=MaterialTheme.typography.bodySmall)
-                OutlinedButton(onClick={busy=true;scope.launch{applyAnalytics(context,false);FirebaseAuth.getInstance().signOut();runCatching{CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())};onClose()}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Icon(Icons.Rounded.Logout,null);Spacer(Modifier.width(8.dp));Text(tr(ar,"Sign out","تسجيل الخروج"))}
+                OutlinedButton(onClick={busy=true;scope.launch{applyAnalytics(context,false);runCatching{CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())};FirebaseAuth.getInstance().signOut();onClose()}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Icon(Icons.Rounded.Logout,null);Spacer(Modifier.width(8.dp));Text(tr(ar,"Sign out","تسجيل الخروج"))}
                 TextButton(onClick={confirm=true},enabled=!busy){Text(tr(ar,"Delete account and local data","حذف الحساب والبيانات المحلية"),color=MaterialTheme.colorScheme.error)}
                 if(confirm){
                     Text(tr(ar,"Permanently delete the Firebase account and local ledger including local backups? Export a backup first.","حذف حساب Firebase والسجل والنسخ المحلية نهائيًا؟ صدّر نسخة احتياطية أولًا."),color=MaterialTheme.colorScheme.error)
-                    Button(onClick={busy=true;scope.launch{try{user.delete().await();applyAnalytics(context,false);store.clear();FirebaseAuth.getInstance().signOut();runCatching{CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())};onClose()}catch(_:Exception){status=tr(ar,"Deletion failed. Reauthenticate and retry.","تعذر الحذف. سجل الدخول مجددًا وأعد المحاولة.")}finally{busy=false}}},enabled=!busy){Text(tr(ar,"Permanently delete","حذف نهائي"))}
+                    Button(onClick={busy=true;user.delete().addOnCompleteListener{task->if(task.isSuccessful){applyAnalytics(context,false);FirebaseAnalytics.getInstance(context).resetAnalyticsData();if(store.get("googleOwner","")==user.uid)store.clear();val auth=FirebaseAuth.getInstance();if(auth.currentUser==null||auth.currentUser?.uid==user.uid)auth.signOut();onClose()}else{status=tr(ar,"Deletion failed. Reauthenticate and retry.","تعذر الحذف. سجل الدخول مجددًا وأعد المحاولة.")};busy=false}},enabled=!busy){Text(tr(ar,"Permanently delete","حذف نهائي"))}
                     TextButton(onClick={confirm=false},enabled=!busy){Text(tr(ar,"Cancel","إلغاء"))}
                 }
             }
