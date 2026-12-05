@@ -113,8 +113,7 @@ private fun features(ar:Boolean)=listOf("assistant" to tr(ar,"Financial assistan
                 "categoryBudget"->CategoryBudgetPanel(ar,entries,store,money)
                 "privacy"->PrivacyPanel(ar,store)
                 "ads"->TestAdsPanel(ar)
-            }
-        }
+                    }
                 }
             }
         }
