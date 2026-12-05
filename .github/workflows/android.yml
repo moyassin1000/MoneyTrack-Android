@@ -42,7 +42,7 @@ jobs:
           set -euo pipefail
           if [ -z "$SIGNING_JSON" ]; then
             echo "SIGNING_READY=false" >> "$GITHUB_ENV"
-            echo "::warning::Signing secret missing. Compile/test only; no distributable files."
+            echo "::warning::Signing secret missing. Export unsigned inputs for owner-side offline signing only."
             exit 0
           fi
           python3 - <<'PY'
@@ -117,6 +117,46 @@ jobs:
           name: MoneyTrack-V1.6-Build7-checksums
           path: signed-output/SHA256SUMS.txt
           retention-days: 30
+      - name: Package verified signed APK and AAB
+        if: env.SIGNING_READY == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd signed-output
+          zip -0 "$RUNNER_TEMP/MoneyTrack-V1.6-Build7-SIGNED.zip" MoneyTrack-V1.6-Build7.apk MoneyTrack-V1.6-Build7.aab SHA256SUMS.txt
+      - name: Upload signed APK and AAB together
+        if: env.SIGNING_READY == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: MoneyTrack-V1.6-Build7-SIGNED-COMBINED
+          path: |
+            signed-output/MoneyTrack-V1.6-Build7.apk
+            signed-output/MoneyTrack-V1.6-Build7.aab
+            signed-output/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+      - name: Prepare unsigned owner-side signing inputs (not installable)
+        if: env.SIGNING_READY == 'false'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p offline-inputs
+          cp app/build/outputs/apk/release/app-release-unsigned.apk offline-inputs/MoneyTrack-V1.6-Build7-unsigned.apk
+          cp app/build/outputs/bundle/release/app-release.aab offline-inputs/MoneyTrack-V1.6-Build7-unsigned.aab
+          cp "$ANDROID_HOME/build-tools/36.0.0/lib/apksigner.jar" offline-inputs/apksigner.jar
+          cd offline-inputs
+          sha256sum *.apk *.aab *.jar > INPUT_SHA256SUMS.txt
+          printf '%s\n' 'UNSIGNED INPUTS ONLY. Not for installation or Play submission. Owner-side signing required. No keys included.' > README.txt
+      - name: Upload unsigned owner-side signing inputs
+        if: env.SIGNING_READY == 'false'
+        uses: actions/upload-artifact@v4
+        with:
+          name: MoneyTrack-V1.6-Build7-OFFLINE-SIGNING-INPUTS
+          path: offline-inputs/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
       - name: Remove private signing material
         if: always()
         shell: bash
